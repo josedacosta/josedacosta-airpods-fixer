@@ -1,0 +1,19 @@
+# Personal
+jose/
+
+# Build output
+build/
+.build/
+*.o
+*.dSYM/
+
+# Xcode / SwiftPM
+xcuserdata/
+DerivedData/
+.swiftpm/
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+*.swp

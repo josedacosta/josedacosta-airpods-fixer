@@ -1,0 +1,45 @@
+name: Bug report
+description: The agent did something wrong, or an AirPods problem is not fixed.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what you heard or saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect the AirPods
+        2. Open …
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `airpods-fixer --status`
+      description: Run it while the problem is happening. Rename your devices if you prefer.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant lines of `~/Library/Logs/airpods-fixer.log`
+      render: text
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "macOS 15.2"
+    validations:
+      required: true
+  - type: input
+    id: airpods
+    attributes:
+      label: AirPods model
+      placeholder: "AirPods Pro (2nd generation)"
+    validations:
+      required: true

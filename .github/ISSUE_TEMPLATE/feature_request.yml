@@ -1,0 +1,21 @@
+name: Feature request
+description: Another AirPods annoyance that could be fixed from the Mac.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What goes wrong with the AirPods, and when.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Suggested fix
+      description: What the agent could do, if you have an idea.
+  - type: textarea
+    id: research
+    attributes:
+      label: Research and links
+      description: Observations, logs, existing tools or articles about the issue.
