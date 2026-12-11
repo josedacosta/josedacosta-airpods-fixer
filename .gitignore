@@ -1,6 +1,16 @@
 # Personal
 jose/
 .claude/
+.codex/
+.agent/
+.agents/
+.gemini/
+.antigravity/
+AGENTS.md
+AGENTS.override.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
 
 # Build output
 build/
