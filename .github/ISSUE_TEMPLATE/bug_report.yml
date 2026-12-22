@@ -1,7 +1,10 @@
+# --- Template ---
 name: Bug report
 description: The agent did something wrong, or an AirPods problem is not fixed.
 labels: [bug]
+
 body:
+  # --- Problem ---
   - type: textarea
     id: what
     attributes:
@@ -18,6 +21,8 @@ body:
         2. Open …
     validations:
       required: true
+
+  # --- Diagnostics ---
   - type: textarea
     id: status
     attributes:
@@ -29,6 +34,8 @@ body:
     attributes:
       label: Relevant lines of `~/Library/Logs/airpods-fixer.log`
       render: text
+
+  # --- Environment ---
   - type: input
     id: macos
     attributes:

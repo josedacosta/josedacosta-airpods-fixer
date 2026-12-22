@@ -1,2 +1,5 @@
+# --- All files ---
 * text=auto eol=lf
+
+# --- Scripts ---
 *.sh text eol=lf

@@ -1,4 +1,7 @@
+# --- Issue creation ---
 blank_issues_enabled: false
+
+# --- Contact links ---
 contact_links:
   - name: Report a security vulnerability
     url: https://github.com/josedacosta/josedacosta-airpods-fixer/security/advisories/new
