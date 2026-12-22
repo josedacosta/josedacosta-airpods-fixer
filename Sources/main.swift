@@ -220,12 +220,19 @@ func processName(_ pid: pid_t) -> String {
   return URL(fileURLWithPath: String(cString: buffer)).lastPathComponent
 }
 
+/// The message holds app names, which any app chooses freely, so it is passed as
+/// an argument and never becomes part of the AppleScript source. Stripping quotes
+/// is not enough: a quote followed by a combining accent is another Swift character.
+/// NUL is dropped because Process raises an exception on it.
 func airpodsFixerNotify(_ message: String) {
-  let clean = message.replacingOccurrences(of: "\"", with: "'").replacingOccurrences(of: "\\", with: "")
+  let text = String(String.UnicodeScalarView(message.unicodeScalars.filter { $0 != "\0" }))
   let task = Process()
   task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-  task.arguments = ["-e", "display notification \"\(clean)\" with title \"AirPods\""]
-  try? task.run()
+  task.arguments = [
+    "-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"AirPods\"", "-e", "end run",
+    "--", text,
+  ]
+  do { try task.run() } catch { log("could not show a notification: \(error.localizedDescription)") }
 }
 
 func printStatus() {

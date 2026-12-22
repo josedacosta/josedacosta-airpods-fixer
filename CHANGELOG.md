@@ -17,3 +17,8 @@ All notable changes to this project are documented here. The format follows
 - `--status`, `--dry-run`, `--volume`, `--input-volume`, `--no-volume` and
   `--no-mic-guard` options.
 - Install and uninstall scripts for a per-user LaunchAgent.
+
+### Security
+
+- App names shown in notifications are passed to `osascript` as data, never as
+  part of the script.
