@@ -71,9 +71,13 @@ func fail(_ message: String) -> Never {
   exit(2)
 }
 
-let timestamp = ISO8601DateFormatter()
 func log(_ message: String) {
-  print("[\(timestamp.string(from: Date()))] \(message)")
+  var now = time(nil)
+  var utc = tm()
+  gmtime_r(&now, &utc)
+  var buffer = [CChar](repeating: 0, count: 32)
+  strftime(&buffer, buffer.count, "%Y-%m-%dT%H:%M:%SZ", &utc)
+  print("[\(String(cString: buffer))] \(message)")
   fflush(stdout)
 }
 
@@ -88,13 +92,32 @@ func address(
   AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
 }
 
-func allDevices() -> [AudioDeviceID] {
-  var addr = address(kAudioHardwarePropertyDevices)
+/// Reads a fixed-size numeric property, or nil if the object does not have it.
+func read<T: Numeric & BitwiseCopyable>(
+  _ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+  _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+) -> T? {
+  var addr = address(selector, scope)
+  var value: T = 0
+  var size = UInt32(MemoryLayout<T>.size)
+  return AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr ? value : nil
+}
+
+func objectList(
+  _ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+  _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+) -> [AudioObjectID] {
+  var addr = address(selector, scope)
   var size: UInt32 = 0
-  guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return [] }
-  var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-  guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return [] }
-  return ids
+  guard AudioObjectGetPropertyDataSize(object, &addr, 0, nil, &size) == noErr, size > 0 else { return [] }
+  var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+  guard AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &ids) == noErr else { return [] }
+  // The list can shrink between the two calls.
+  return Array(ids.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
+}
+
+func allDevices() -> [AudioDeviceID] {
+  objectList(system, kAudioHardwarePropertyDevices)
 }
 
 func name(_ id: AudioDeviceID) -> String {
@@ -108,10 +131,7 @@ func name(_ id: AudioDeviceID) -> String {
 }
 
 func transport(_ id: AudioDeviceID) -> UInt32 {
-  var addr = address(kAudioDevicePropertyTransportType)
-  var value: UInt32 = 0
-  var size = UInt32(MemoryLayout<UInt32>.size)
-  return AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr ? value : 0
+  read(id, kAudioDevicePropertyTransportType) ?? 0
 }
 
 func hasStreams(_ id: AudioDeviceID, _ scope: AudioObjectPropertyScope) -> Bool {
@@ -130,10 +150,7 @@ func isBuiltInInput(_ id: AudioDeviceID) -> Bool {
 }
 
 func defaultDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID {
-  var addr = address(selector)
-  var id = AudioDeviceID(0)
-  var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-  return AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &id) == noErr ? id : 0
+  read(system, selector) ?? 0
 }
 
 @discardableResult
@@ -143,29 +160,12 @@ func setDefaultDevice(_ selector: AudioObjectPropertySelector, _ id: AudioDevice
   return AudioObjectSetPropertyData(system, &addr, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &value) == noErr
 }
 
-func level(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> Float32? {
-  var addr = address(selector, scope)
-  var value: Float32 = 0
-  var size = UInt32(MemoryLayout<Float32>.size)
-  return AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr ? value : nil
-}
-
-func outputVolume(_ id: AudioDeviceID) -> Float32? {
-  var addr = address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput)
-  var value: Float32 = 0
-  var size = UInt32(MemoryLayout<Float32>.size)
-  return AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr ? value : nil
-}
-
 func describe(_ id: AudioDeviceID) -> String {
   id == 0 ? "none" : "\"\(name(id))\"\(isBluetooth(id) ? " (Bluetooth)" : "")"
 }
 
 func sampleRate(_ id: AudioDeviceID) -> Float64 {
-  var addr = address(kAudioDevicePropertyNominalSampleRate)
-  var value: Float64 = 0
-  var size = UInt32(MemoryLayout<Float64>.size)
-  return AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr ? value : 0
+  read(id, kAudioDevicePropertyNominalSampleRate) ?? 0
 }
 
 /// Below 44.1 kHz a Bluetooth headset output is on the hands-free profile
@@ -176,36 +176,19 @@ func isCallMode(_ id: AudioDeviceID) -> Bool {
 }
 
 func isRunningSomewhere(_ id: AudioDeviceID) -> Bool {
-  var addr = address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-  var value: UInt32 = 0
-  var size = UInt32(MemoryLayout<UInt32>.size)
-  return AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr && value != 0
-}
-
-func objectList(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> [AudioObjectID] {
-  var addr = address(selector, scope)
-  var size: UInt32 = 0
-  guard AudioObjectGetPropertyDataSize(object, &addr, 0, nil, &size) == noErr, size > 0 else { return [] }
-  var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-  guard AudioObjectGetPropertyData(object, &addr, 0, nil, &size, &ids) == noErr else { return [] }
-  return ids
+  let running: UInt32? = read(id, kAudioDevicePropertyDeviceIsRunningSomewhere)
+  return running ?? 0 != 0
 }
 
 /// Names of the processes currently recording from `device` (CoreAudio
 /// process objects, macOS 14+). This is how we name the app that forced the
 /// AirPods into call mode, instead of digging through the unified log.
 func processesRecording(from device: AudioDeviceID) -> [String] {
-  objectList(system, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal).compactMap { process in
-    var runningAddr = address(kAudioProcessPropertyIsRunningInput)
-    var running: UInt32 = 0
-    var size = UInt32(MemoryLayout<UInt32>.size)
-    guard AudioObjectGetPropertyData(process, &runningAddr, 0, nil, &size, &running) == noErr, running != 0,
-      objectList(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput).contains(device)
+  objectList(system, kAudioHardwarePropertyProcessObjectList).compactMap { process in
+    guard let running: UInt32 = read(process, kAudioProcessPropertyIsRunningInput), running != 0,
+      objectList(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput).contains(device),
+      let pid: pid_t = read(process, kAudioProcessPropertyPID)
     else { return nil }
-    var pidAddr = address(kAudioProcessPropertyPID)
-    var pid: pid_t = 0
-    size = UInt32(MemoryLayout<pid_t>.size)
-    AudioObjectGetPropertyData(process, &pidAddr, 0, nil, &size, &pid)
     return "\(processName(pid)) (PID \(pid))"
   }
 }
@@ -238,8 +221,12 @@ func airpodsFixerNotify(_ message: String) {
 func printStatus() {
   let input = defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
   let output = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-  print("Default input:  \(describe(input))\(level(input, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeInput).map { String(format: ", input volume %.0f %%", $0 * 100) } ?? "")")
-  print("Default output: \(describe(output))\(outputVolume(output).map { String(format: " at %.0f %%", $0 * 100) } ?? "")\(level(output, kAudioHardwareServiceDeviceProperty_VirtualMainBalance, kAudioObjectPropertyScopeOutput).map { String(format: ", balance %.2f (0.50 = centered)", $0) } ?? "")")
+  let volume = kAudioHardwareServiceDeviceProperty_VirtualMainVolume
+  let inputVolume: Float32? = read(input, volume, kAudioObjectPropertyScopeInput)
+  let outputVolume: Float32? = read(output, volume, kAudioObjectPropertyScopeOutput)
+  let balance: Float32? = read(output, kAudioHardwareServiceDeviceProperty_VirtualMainBalance, kAudioObjectPropertyScopeOutput)
+  print("Default input:  \(describe(input))\(inputVolume.map { String(format: ", input volume %.0f %%", $0 * 100) } ?? "")")
+  print("Default output: \(describe(output))\(outputVolume.map { String(format: " at %.0f %%", $0 * 100) } ?? "")\(balance.map { String(format: ", balance %.2f (0.50 = centered)", $0) } ?? "")")
   for id in allDevices() {
     let dirs = [
       hasStreams(id, kAudioObjectPropertyScopeInput) ? "in" : nil,
@@ -422,13 +409,11 @@ final class Fixer {
   }
 
   func setLevel(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope, _ target: Float32, _ label: String) {
-    var addr = address(selector, scope)
-    var current: Float32 = 0
-    var size = UInt32(MemoryLayout<Float32>.size)
-    guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &current) == noErr, abs(current - target) > 0.005 else { return }
+    guard let current: Float32 = read(id, selector, scope), abs(current - target) > 0.005 else { return }
     apply(String(format: "%@ of %@ %.0f %% -> %.0f %%", label, describe(id), current * 100, target * 100)) {
+      var addr = address(selector, scope)
       var value = target
-      return AudioObjectSetPropertyData(id, &addr, 0, nil, size, &value) == noErr
+      return AudioObjectSetPropertyData(id, &addr, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
     }
   }
 
