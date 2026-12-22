@@ -14,9 +14,15 @@ All notable changes to this project are documented here. The format follows
 - A Bluetooth output that appears becomes the default output.
 - Call-mode watchdog: names the app that opens the AirPods mic and detects a
   stuck hands-free session.
+- Music guard: quits Apple Music when the AirPods open it. `--no-music-guard` turns
+  it off.
 - `--status`, `--dry-run`, `--volume`, `--input-volume`, `--no-volume` and
   `--no-mic-guard` options.
 - Install and uninstall scripts for a per-user LaunchAgent.
+
+### Changed
+
+- Repeated log lines are written once per 10 seconds.
 
 ### Security
 

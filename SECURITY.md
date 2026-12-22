@@ -12,7 +12,8 @@ You will get an answer within a week.
 
 ## Scope
 
-The agent runs as your user (never as root), changes only audio device settings
-through CoreAudio, and shows notifications through `osascript`. It opens no
-network connection and stores nothing but its log file,
+The agent runs as your user (never as root), changes audio device settings through
+CoreAudio, quits Apple Music when it opens by itself, and shows notifications
+through `osascript`. It reads how long ago the last click or key press was, never
+its content. It opens no network connection and stores nothing but its log file,
 `~/Library/Logs/airpods-fixer.log`.

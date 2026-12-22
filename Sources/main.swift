@@ -12,6 +12,10 @@
 // Fix 2 — connect volume: when the AirPods become the output, set the output
 // to the configured volume (default 95 %) with the balance centered, and the
 // default input to full input volume (default 100 %).
+//
+// Fix 3 — music guard: the AirPods send "Play" on their own (put back in the
+// ears, back from the iPhone) and macOS opens Apple Music when no other player
+// is there to receive it. We quit Music when nobody asked for it.
 
 import AppKit
 import AudioToolbox
@@ -25,6 +29,7 @@ struct Config {
   var inputVolume: Float32 = 1.0  // full mic gain; --input-volume overrides it
   var setVolume = true
   var guardMic = true
+  var guardMusic = true
   var dryRun = false
 }
 
@@ -45,17 +50,19 @@ func parseConfig() -> Config {
       config.inputVolume = percent / 100
     case "--no-volume": config.setVolume = false
     case "--no-mic-guard": config.guardMic = false
+    case "--no-music-guard": config.guardMusic = false
     case "--dry-run": config.dryRun = true
     case "--status":
       printStatus()
       exit(0)
     case "-h", "--help":
       print("""
-        Usage: airpods-fixer [--volume <0-100>] [--input-volume <0-100>] [--no-volume] [--no-mic-guard] [--dry-run] [--status]
+        Usage: airpods-fixer [--volume <0-100>] [--input-volume <0-100>] [--no-volume] [--no-mic-guard] [--no-music-guard] [--dry-run] [--status]
           --volume <n>     Output volume applied when AirPods become the output (default 95)
           --input-volume <n>  Input volume of the default mic on connect (default 100)
           --no-volume      Do not touch output volume, balance or input volume
           --no-mic-guard   Let a Bluetooth mic stay the default input
+          --no-music-guard  Let the AirPods open Apple Music
           --dry-run        Log what would change without changing anything
           --status         Print the current audio devices and exit
         """)
@@ -257,12 +264,41 @@ final class Fixer {
   }
 
   func start() {
-    log("started (volume \(config.setVolume ? "\(Int((config.volume * 100).rounded())) %, balance centered, input \(Int((config.inputVolume * 100).rounded())) %" : "untouched"), mic guard \(config.guardMic ? "on" : "off")\(config.dryRun ? ", dry run" : ""))")
+    log("started (volume \(config.setVolume ? "\(Int((config.volume * 100).rounded())) %, balance centered, input \(Int((config.inputVolume * 100).rounded())) %" : "untouched"), mic guard \(config.guardMic ? "on" : "off"), music guard \(config.guardMusic ? "on" : "off")\(config.dryRun ? ", dry run" : ""))")
     listen(kAudioHardwarePropertyDevices) { [unowned self] in self.devicesChanged() }
     listen(kAudioHardwarePropertyDefaultInputDevice) { [unowned self] in self.enforceInput() }
     listen(kAudioHardwarePropertyDefaultOutputDevice) { [unowned self] in self.outputChanged() }
     watchBluetoothDevices()
     enforceInput()
+    if config.guardMusic { watchMusic() }
+  }
+
+  // MARK: Music guard
+  //
+  // Why: when the AirPods send "Play", bluetoothd forwards it to mediaremoted,
+  // which opens com.apple.Music if no player is active. No setting turns this
+  // off, and disabling rcd, the usual advice, does not help on recent macOS:
+  // rcd is not involved. The launch looks the same as a manual one (Music even
+  // comes to the front), except that no click or key press precedes it.
+
+  func watchMusic() {
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.willLaunchApplicationNotification, object: nil, queue: nil
+    ) { [unowned self] note in
+      guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+        app.bundleIdentifier == "com.apple.Music", !openedByUser(),
+        allDevices().contains(where: { isBluetooth($0) && hasStreams($0, kAudioObjectPropertyScopeOutput) })
+      else { return }
+      apply("quit Apple Music: it opened without a click or a key press") { app.forceTerminate() }
+    }
+  }
+
+  /// A click or a key press within the last second. Only the age of the last
+  /// event is read, never its content, so no permission is needed.
+  func openedByUser() -> Bool {
+    [CGEventType.leftMouseUp, .leftMouseDown, .keyDown].contains {
+      CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) < 1
+    }
   }
 
   // MARK: Call-mode watchdog
@@ -373,7 +409,7 @@ final class Fixer {
     guard output != lastOutput else { return }
     lastOutput = output
     if isBluetooth(output) {
-      log("output is now \(describe(output))")
+      logOnce("output -> \(describe(output))")
       startBurst()
     }
   }
@@ -431,8 +467,21 @@ final class Fixer {
   }
 
   func apply(_ change: String, _ action: () -> Bool) {
-    if config.dryRun { log("[dry run] \(change)"); return }
-    log(action() ? change : "FAILED: \(change)")
+    if config.dryRun { logOnce("[dry run] \(change)"); return }
+    logOnce(action() ? change : "FAILED: \(change)")
+  }
+
+  var recent: Set<String> = []
+  var recentStart = Date.distantPast
+
+  /// macOS undoes the same setting several times per connection. Each fix is
+  /// applied again, but written to the log only once per 10 seconds.
+  func logOnce(_ message: String) {
+    if Date().timeIntervalSince(recentStart) > 10 {
+      recent.removeAll()
+      recentStart = Date()
+    }
+    if recent.insert(message).inserted { log(message) }
   }
 }
 
@@ -448,4 +497,4 @@ for sig in [SIGTERM, SIGINT] {
   source.resume()
   signalSources.append(source)
 }
-dispatchMain()
+RunLoop.main.run()  // NSWorkspace notifications need a run loop; it also serves the main queue

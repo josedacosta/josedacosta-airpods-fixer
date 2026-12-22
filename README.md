@@ -2,7 +2,8 @@
 
 A tiny macOS background agent that fixes the AirPods annoyances Apple never fixed:
 playback that suddenly turns muffled and mono, the wrong volume after every
-reconnection, and no way to know which app broke the sound.
+reconnection, Apple Music opening on its own, and no way to know which app broke
+the sound.
 
 No UI, no dependencies, a single Swift file. It reacts to CoreAudio events only,
 so it uses no CPU between device changes.
@@ -58,6 +59,7 @@ and back does not help; only a Bluetooth reconnection does.
 | Playback suddenly sounds muffled, mono, "phone-like" | **Mic guard**: whenever a Bluetooth mic becomes the default input, the built-in mic is put back as the default input. The AirPods stay in A2DP. |
 | Wrong volume when the AirPods come back | **Connect levels**: when the AirPods become the output, the output volume is set to 95 % with the balance centered, and the default (built-in) mic to 100 %. These levels are re-asserted over about 6 seconds, because macOS and the firmware apply their own a moment later. |
 | AirPods connected, but the sound still plays on the speakers | A Bluetooth output that appears becomes the default output. |
+| Apple Music opens by itself | **Music guard**: Music is quit at launch if a Bluetooth output is connected and you did not click or press a key in the second before. Open it yourself and it stays open. |
 | "Which app did this?" | **Call-mode watchdog**: a notification names the app the moment it opens the AirPods mic. |
 | Sound stays muffled after the app stopped | The watchdog detects it after 10 seconds and tells you to put the AirPods in the case for 10 seconds, the only reliable reset. |
 
@@ -86,7 +88,7 @@ restarted if it ever exits. Run it again after pulling changes, or to change the
 options.
 
 ```sh
-tail -f ~/Library/Logs/airpods-fixer.log   # every change the agent makes is logged
+tail -f ~/Library/Logs/airpods-fixer.log   # changes made, repeats within 10 s omitted
 scripts/uninstall.sh                       # stop and remove it (the log is kept)
 ```
 
@@ -97,6 +99,7 @@ scripts/uninstall.sh                       # stop and remove it (the log is kept
 --input-volume <0-100>  Input volume of the default (non-Bluetooth) mic on connect (default 100)
 --no-volume             Do not touch output volume, balance or input volume
 --no-mic-guard          Let a Bluetooth mic stay the default input
+--no-music-guard        Let the AirPods open Apple Music
 --dry-run               Log what would change without changing anything
 --status                Print the current audio devices and exit
 ```
@@ -112,6 +115,11 @@ scripts/uninstall.sh                       # stop and remove it (the log is kept
 - **Naming the culprit.** CoreAudio process objects tell, live, which process
   records from which device, so the agent can name the app instead of making you
   dig through the unified log.
+- **Music guard.** The AirPods can send "Play" on their own. `bluetoothd` passes it to
+  `mediaremoted`, which opens Apple Music when no other player is active. macOS has no
+  setting for this, and disabling `rcd`, the usual advice, targets a service that is not
+  involved (checked on macOS 27.2). The agent reads only how long ago the last click or
+  key press was, never its content, so it needs no permission.
 - **Re-assert window.** Input and levels are re-applied at 0, 0.5, 1.5, 3 and 6
   seconds after a connection. After that window, your own adjustments are left
   alone until the next connection.
@@ -142,6 +150,9 @@ In zsh, use `/usr/bin/log`: the bare `log` is a shell builtin.
 - A manual volume change within about 6 seconds of connecting is overridden once.
 - Putting the AirPods back in your ears without a reconnection fires no event, so
   the levels are only applied on connection or output switch.
+- With AirPods connected, Apple Music opened by Siri, a script or a shortcut that needs
+  no click or key press is quit too. If you happen to click or type at the very moment
+  the AirPods send "Play", Music opens. Use `--no-music-guard` to turn the guard off.
 - A stuck HFP session cannot be reset reliably from software: the agent tells you
   what to do instead of disconnecting the AirPods behind your back.
 
