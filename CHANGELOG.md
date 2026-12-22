@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Repeated log lines are written once per 10 seconds.
+- `install.sh` skips the build when nothing changed, rejects invalid options before
+  touching the installed agent, and replaces the running binary safely.
 
 ### Security
 
